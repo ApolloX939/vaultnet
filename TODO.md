@@ -9,8 +9,10 @@
 
 ## Game Support
 - [ ] Minetest Game (first target; recipes in a per-game file, loaded only if `default` is present)
-- [ ] Mineclonia (later)
-- [ ] VoxeLibre (later)
+- [x] Mineclonia (`vaultnet_mcl`: recipes through `vaultnet.materials.mcl`, pickaxey/handy dig groups, hardness)
+- [x] VoxeLibre (same mod; both games share the item names)
+      Only checked against a stand-in game with the same item names: needs a run in the real games, and the
+      item names in `materials.mcl` and `vaultnet_machines/recipes_data.lua` (EQUIV.mcl) confirmed there.
 - [ ] Hades Revisited (later)
 - [ ] Skyblock Zero (later)
 

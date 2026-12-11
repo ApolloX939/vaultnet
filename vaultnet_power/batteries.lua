@@ -92,20 +92,3 @@ core.register_abm({
 		if meta:get_string("infotext") ~= text then meta:set_string("infotext", text) end
 	end,
 })
-
-if core.get_modpath("default") then
-	local S, C, D = "default:steel_ingot", "default:copper_ingot", "default:diamond"
-	local V = function(n) return "vaultnet_components:" .. n end
-	core.register_craft({
-		output = node_name(TIERS[1], 0),
-		recipe = {{S, V"capacitor", S}, {C, V"capacitor", C}, {S, S, S}},
-	})
-	core.register_craft({
-		output = node_name(TIERS[2], 0),
-		recipe = {{V"capacitor", V"circuit", V"capacitor"}, {V"casing", V"capacitor", V"casing"}, {S, S, S}},
-	})
-	core.register_craft({
-		output = node_name(TIERS[3], 0),
-		recipe = {{V"capacitor", V"processor", V"capacitor"}, {V"capacitor", V"casing", V"capacitor"}, {V"casing", D, V"casing"}},
-	})
-end
