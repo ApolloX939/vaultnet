@@ -4,5 +4,15 @@ vaultnet_machines_enabled (Enable machines) bool true
 # How fast machines work (1.0 = recipe time as written).
 vaultnet_machines_speed (Machine speed) float 1.0 0.1 100.0
 
-# Import the grinding, compressing and alloy recipes of Technic when it is installed.
+# Which grinding, compressing and alloy recipes the machines use.
+# auto: Technic's recipes and items when Technic is installed, otherwise VaultNet's own dusts, plates and recipes (the same set as Technic's).
+# technic: only Technic's recipes (own recipes when Technic is not installed).
+# own: only VaultNet's own items and recipes, even with Technic installed.
+vaultnet_machines_recipes (Machine recipes) enum auto auto,technic,own
+
+# Older setting: off means the same as vaultnet_machines_recipes = own. Only read when that setting is not set.
 vaultnet_machines_import_technic (Import Technic recipes) bool true
+
+# Remove the vanilla sand <-> sandstone crafts (2x2 sand into sandstone, sandstone into 4 sand), the way Technic does,
+# so the grinder and compressor are the way between them. Minetest Game only; Technic already does this itself.
+vaultnet_machines_clear_sand_crafts (Clear the sand/sandstone crafts) bool false
