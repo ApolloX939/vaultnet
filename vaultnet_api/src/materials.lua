@@ -4,6 +4,7 @@
 --
 --   vaultnet.materials.mtg   Minetest Game: the names are used as written (listed for reference).
 --   vaultnet.materials.sbz   Skyblock: Zero: each MTG item mapped to an SBZ item (EMC = rough cost).
+--   vaultnet.materials.mcl   Mineclonia and VoxeLibre (they share these item names).
 --
 -- To change what a recipe needs, edit the value here; no recipe file needs touching.
 
@@ -48,13 +49,43 @@ materials.sbz = {
 	["default:diamondblock"] = "sbz_resources:phlogiston_blob",    -- EMC 8192  (SBZ has no diamond block)
 }
 
+-- Mineclonia / VoxeLibre. Same tiers as Minetest Game: redstone stands in for mese fragments,
+-- lapis for mese crystals and blocks (9 lapis make a block there too). There is no bronze or tin.
+materials.mcl = {
+	-- metals
+	["default:steel_ingot"]  = "mcl_core:iron_ingot",
+	["default:copper_ingot"] = "mcl_copper:copper_ingot",
+	["default:gold_ingot"]   = "mcl_core:gold_ingot",
+	["default:bronze_ingot"] = "mcl_copper:copper_ingot",  -- no bronze (alloy furnace)
+
+	-- basics
+	["default:glass"]        = "mcl_core:glass",
+	["default:paper"]        = "mcl_core:paper",
+	["default:coal_lump"]    = "mcl_core:coal_lump",
+	["default:stone"]        = "mcl_core:stone",
+	["default:flint"]        = "mcl_core:flint",
+	["default:chest"]        = "mcl_chests:chest",
+	["default:furnace"]      = "mcl_furnaces:furnace",
+
+	-- the rare "mese" tier
+	["default:mese_crystal_fragment"] = "mesecons:redstone",
+	["default:mese_crystal"] = "mcl_core:lapis",
+	["default:mese"]         = "mcl_core:lapisblock",
+
+	-- the very rare "diamond" tier
+	["default:diamond"]      = "mcl_core:diamond",
+	["default:diamondblock"] = "mcl_core:diamondblock",
+}
+
 -- Dig groups for VaultNet's nodes, per game. Every node gets `oddly_breakable_by_hand` as a universal
 -- backup, so it can always be picked up even if a game's tools don't match the other groups.
 --   mtg: cracky (pickaxes)
 --   sbz: matter (the matter annihilator and the other Skyblock: Zero tools; a node without it can't be dug)
+--   mcl: pickaxey (pickaxes) and handy (by hand, slower); the hardness is set by vaultnet_mcl
 materials.groups = {
 	mtg = { cracky = 2 },
 	sbz = { matter = 1 },
+	mcl = { pickaxey = 1, handy = 1 },
 }
 
 -- The groups for a VaultNet node: the dig groups for the running game plus `extra` (which wins on a clash).
@@ -65,10 +96,11 @@ function vaultnet.groups(extra)
 	return g
 end
 
--- the game VaultNet is running in: "mtg", "sbz" or nil (unknown)
+-- the game VaultNet is running in: "mtg", "sbz", "mcl" (Mineclonia or VoxeLibre) or nil (unknown)
 function vaultnet.game()
 	if core.get_modpath("default") then return "mtg" end
 	if rawget(_G, "sbz_api") then return "sbz" end
+	if core.get_modpath("mcl_core") then return "mcl" end
 end
 
 local function translate(map, v)
