@@ -803,6 +803,64 @@ local function main_normal()
 	core.set_node(at(-1, 0, 3), {name = "vaultnet_cables:cable"})
 	local nr = vaultnet.get_network(r1)
 	check("wireless: network via link spans both relays", nr and nr:has(r2), nr and nr.count)
+	-- idle release: forceloads go once no member has been online for the idle time
+	local clock, online = W.clock, W.online_set
+	local t = 1000000
+	W.clock = function() return t end
+	local who = {}
+	W.online_set = function() return who end
+	W.check_presence()
+	check("wireless idle: no known members keeps forceloading", W.is_forceloaded(r1) and not W.is_asleep("base"))
+	W.set_owner(r1, "tester")
+	W.set_core_members("base", {"alice", "bob"})
+	local pl = W.players("base")
+	check("wireless idle: members are relay placers and core players",
+		#pl == 3 and pl[1] == "alice" and pl[2] == "bob" and pl[3] == "tester", table.concat(pl, ","))
+	W.check_presence()
+	t = t + 299
+	W.check_presence()
+	check("wireless idle: still forceloaded before 5 minutes", W.is_forceloaded(r1) and W.is_forceloaded(r2))
+	t = t + 1
+	W.check_presence()
+	check("wireless idle: released after 5 minutes with nobody online",
+		W.is_asleep("base") and not W.is_forceloaded(r1) and not W.is_forceloaded(r2))
+	check("wireless idle: still linked while asleep", #W.partners(r1) == 1 and W.name_at(r2) == "base")
+	who = {stranger = true}
+	W.check_presence()
+	check("wireless idle: a non-member does not wake it", W.is_asleep("base") and not W.is_forceloaded(r1))
+	who = {bob = true}
+	W.check_presence()
+	check("wireless idle: a core member coming online wakes it",
+		not W.is_asleep("base") and W.is_forceloaded(r1) and W.is_forceloaded(r2))
+	t = t + 200
+	W.check_presence()   -- bob still playing
+	who = {}
+	t = t + 10
+	W.check_presence()   -- bob left
+	t = t + 289
+	W.check_presence()
+	check("wireless idle: the 5 minutes count from when a member was last seen", W.is_forceloaded(r1))
+	t = t + 1
+	W.check_presence()
+	check("wireless idle: released again", W.is_asleep("base") and not W.is_forceloaded(r1))
+	who = {tester = true}
+	W.check_presence()
+	check("wireless idle: a relay placer coming online wakes it", W.is_forceloaded(r1) and W.is_forceloaded(r2))
+	-- a relay that vanished while unloaded stops holding a forceload
+	local g1, g2 = at(-2, 0, 6), at(44, 0, 6)
+	core.set_node(g1, {name = "vaultnet_wireless:relay"})
+	core.set_node(g2, {name = "vaultnet_wireless:relay"})
+	W.add("ghost", g1)
+	W.add("ghost", g2)
+	check("wireless: ghost pair forceloaded", W.is_forceloaded(g1) and W.is_forceloaded(g2))
+	core.swap_node(g2, {name = "air"})   -- gone without on_destruct (WorldEdit, map reset)
+	W.check_presence()
+	check("wireless: vanished relay dropped and its partner released",
+		W.name_at(g2) == nil and #W.partners(g1) == 0 and not W.is_forceloaded(g1))
+	W.remove(g1)
+	core.set_node(g1, {name = "air"})
+	W.clock, W.online_set = clock, online
+
 	W.remove(r2)
 	core.set_node(r2, {name = "air"})
 	nr = vaultnet.get_network(r1)
