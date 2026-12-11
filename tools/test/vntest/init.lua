@@ -94,6 +94,22 @@ local function static_checks()
 		end
 		scan(core.registered_nodes); scan(core.registered_craftitems)
 		table.sort(visible)
+		-- the machines' own items (dusts, plates) are made by a machine, not a crafting grid:
+		-- their machine recipes count as recipes here
+		if vaultnet.machines then
+			for _, rtype in ipairs({"grinder", "compressor", "alloy"}) do
+				for _, r in ipairs(vaultnet.machines.all_recipes(rtype)) do
+					for _, out in ipairs(r.output) do
+						local name = out:get_name()
+						if recipes[name] then
+							local items = {}
+							for _, inp in ipairs(r.input) do items[#items + 1] = inp[1] end
+							table.insert(recipes[name], {items = items, method = "machine"})
+						end
+					end
+				end
+			end
+		end
 		local uncraftable, unknown = {}, {}
 		for _, name in ipairs(visible) do
 			if #recipes[name] == 0 then uncraftable[#uncraftable + 1] = name end
@@ -437,7 +453,7 @@ local function main_normal()
 		check("machines: compressor 2 sand -> sandstone", count("default:sandstone") == 1 and count("default:sand") == 3, count("default:sandstone") .. " " .. count("default:sand"))
 
 		local al = machine("vaultnet_machines:alloy", at(8, 0, 1), {"default:tin_ingot", "default:copper_ingot"}, {"default:copper_ingot 9", "default:tin_ingot 2"})
-		run(al, 6)
+		run(al, 12)
 		check("machines: alloy 7 copper + 1 tin -> 8 bronze", count("default:bronze_ingot") == 8 and count("default:copper_ingot") == 2 and count("default:tin_ingot") == 1,
 			count("default:bronze_ingot") .. " " .. count("default:copper_ingot") .. " " .. count("default:tin_ingot"))
 		run(al, 2)
@@ -458,6 +474,69 @@ local function main_normal()
 		check("machines: recipe registry filled", n_recipes >= 11, n_recipes)
 		if core.get_modpath("technic") then
 			check("machines: Technic grinding recipes imported", n_recipes > 20, n_recipes)
+		end
+
+		-- recipe parity with Technic: every recipe's items are real
+		local bad = {}
+		for _, rtype in ipairs({"grinder", "compressor", "alloy"}) do
+			for _, r in ipairs(vaultnet.machines.all_recipes(rtype)) do
+				for _, inp in ipairs(r.input) do
+					if not inp[1]:match("^group:") and not core.registered_items[inp[1]] then bad[#bad + 1] = rtype .. " needs " .. inp[1] end
+				end
+				for _, out in ipairs(r.output) do
+					if not core.registered_items[out:get_name()] then bad[#bad + 1] = rtype .. " makes " .. out:get_name() end
+				end
+			end
+		end
+		check("machines: every recipe's inputs and outputs are real items", #bad == 0, table.concat(bad, "; "))
+		local lk = vaultnet.machines.lookup
+		local sand = lk("grinder", {"default:sandstone"})
+		check("machines: sandstone grinds to 2 sand (as Technic)", sand and sand.output[1]:to_string() == "default:sand 2", sand and sand.output[1]:to_string())
+		local bronze = lk("alloy", {"default:copper_ingot", "default:tin_ingot"})
+		check("machines: bronze takes 12 s (as Technic)", bronze and bronze.time == 12, bronze and bronze.time)
+		for _, pair in ipairs({{"grinder", "default:desert_sandstone", "default:desert_sand 2"}, {"grinder", "default:ice", "default:snowblock"},
+				{"compressor", "default:snowblock", "default:ice"}, {"compressor", "default:desert_sand", "default:desert_stone"}}) do
+			local r = lk(pair[1], {pair[2]})
+			check(("machines: %s %s -> %s"):format(pair[1], pair[2], pair[3]), r and r.output[1]:to_string() == pair[3], r and r.output[1]:to_string())
+		end
+		if vaultnet.machines.own_items then
+			-- no Technic: our own dusts, plates and grindings
+			check("machines: own items registered", core.registered_items["vaultnet_machines:iron_dust"] ~= nil
+				and core.registered_items["vaultnet_machines:copper_plate"] ~= nil and core.registered_items["vaultnet_machines:sawdust"] ~= nil)
+			check("machines: Technic's names are aliases for ours", core.registered_aliases["technic:copper_dust"] == "vaultnet_machines:copper_dust"
+				and core.registered_aliases["technic:wrought_iron_dust"] == "vaultnet_machines:iron_dust")
+			local dust = machine("vaultnet_machines:grinder", at(9, 0, 1), {"default:iron_lump"}, {"default:iron_lump"})
+			run(dust, 3)
+			check("machines: grinder iron lump -> 2 iron dust", count("vaultnet_machines:iron_dust") == 2, count("vaultnet_machines:iron_dust"))
+			local cook = core.get_craft_result({method = "cooking", width = 1, items = {ItemStack("vaultnet_machines:iron_dust")}})
+			check("machines: iron dust smelts into steel", cook.item:get_name() == "default:steel_ingot", cook.item:get_name())
+			core.remove_node(dust)
+			-- group input: any tree goes into the grinder
+			local tree = machine("vaultnet_machines:grinder", at(9, 0, 1), {"default:pine_tree"}, {"default:pine_tree 2"})
+			local r = lk("grinder", {"default:pine_tree"})
+			check("machines: group:tree recipe matches a pine trunk", r and r.output[1]:to_string() == "vaultnet_machines:tree_grindings 4"
+				and r.input[1].group == "group:tree", r and r.output[1]:to_string())
+			check("machines: formspec names the group", core.get_meta(tree) and (function()
+				local fs = ""
+				local orig = core.show_formspec
+				core.show_formspec = function(_, _, f) fs = f end
+				core.registered_nodes["vaultnet_machines:grinder"].on_rightclick(tree, core.get_node(tree), {is_player = function() return true end,
+					get_player_name = function() return "tester" end})
+				core.show_formspec = orig
+				return fs:find("any group:tree", 1, true) ~= nil
+			end)())
+			run(tree, 3)
+			check("machines: grinder made 4 tree grindings from a pine trunk", count("vaultnet_machines:tree_grindings") == 4 and count("default:pine_tree") == 1,
+				count("vaultnet_machines:tree_grindings") .. " " .. count("default:pine_tree"))
+			core.remove_node(tree)
+			local plate = lk("compressor", {"vaultnet_machines:coal_dust"})
+			check("machines: 4 coal dust compress into graphite", plate and plate.output[1]:get_name() == "vaultnet_machines:graphite"
+				and plate.input[1][2] == 4)
+			local bd = lk("alloy", {"vaultnet_machines:copper_dust", "vaultnet_machines:tin_dust"})
+			check("machines: copper dust 7 + tin dust -> 8 bronze dust", bd and bd.output[1]:to_string() == "vaultnet_machines:bronze_dust 8")
+		else
+			check("machines: our names are aliases for Technic's items", core.registered_aliases["vaultnet_machines:copper_dust"] == "technic:copper_dust"
+				and core.registered_items["vaultnet_machines:copper_dust"] == nil)
 		end
 		for _, p in ipairs({sm, gr, co, al, none}) do core.remove_node(p) end
 	end

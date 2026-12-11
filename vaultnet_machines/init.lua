@@ -17,6 +17,9 @@ vaultnet.machines = {}
 local M = vaultnet.machines
 local modpath = core.get_modpath(core.get_current_modname())
 dofile(modpath .. "/recipes.lua")
+dofile(modpath .. "/recipes_data.lua")
+dofile(modpath .. "/items.lua")
+if rawget(_G, "emc") and emc.register_after_solver_fn then dofile(modpath .. "/emc.lua") end
 
 local SPEED = tonumber(core.settings:get("vaultnet_machines_speed")) or 1.0
 local MULT = tonumber(core.settings:get("vaultnet_power_use_multiplier")) or 1.0
@@ -190,7 +193,11 @@ local function build(pos, id)
 			x = x + 1.25
 		end
 		local need = {}
-		for _, inp in ipairs(r.input) do need[#need + 1] = ("%d x %s"):format(inp[2], inp[1]) end
+		for _, inp in ipairs(r.input) do
+			-- a group recipe shows the group it matched ("any group:tree")
+			local what = inp.group and ("%s (any %s)"):format(inp[1], inp.group) or inp[1]
+			need[#need + 1] = ("%d x %s"):format(inp[2], what)
+		end
 		fs[#fs + 1] = ("label[0.5,3.1;Needs: %s   Time: %ds]"):format(esc(table.concat(need, ", ")), r.time)
 	else
 		fs[#fs + 1] = ("label[%f,1.6;No recipe]"):format(x)
