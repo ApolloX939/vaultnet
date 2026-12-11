@@ -78,6 +78,22 @@ local function note_members(pos, name)
 	if #list > 0 then R.set_core_members(name, list) end
 end
 
+-- Tell the registry whether the link has power: what a loaded core of this relay's network
+-- says, or no power when the relay itself is off. Nothing is reported when neither is
+-- known (the core's end not loaded), so an unknown link keeps forceloading.
+local POWER_EVERY = 10
+local power_checked = {} -- name -> gametime
+local function note_power(pos, name)
+	if not vaultnet.require_power then return end
+	local now = core.get_gametime()
+	if power_checked[name] and now - power_checked[name] < POWER_EVERY then return end
+	power_checked[name] = now
+	if not vaultnet.is_powered(pos) then R.set_powered(name, false) return end
+	local net = vaultnet.get_network(pos)
+	if not net or #net.cores ~= 1 or not core.get_node_or_nil(net.cores[1]) then return end
+	R.set_powered(name, vaultnet.is_powered(net.cores[1]))
+end
+
 vaultnet.register_link_provider(function(pos, _, def)
 	if def.role ~= "relay" then return nil end
 	-- The link does not depend on power: whether a relay is powered is decided by the
@@ -119,6 +135,8 @@ local function describe(pos)
 		line = "No other relay with this name"
 	elseif R.is_asleep(name) then
 		line = ("Linked to %d relay(s), asleep: no member online"):format(#partners)
+	elseif R.is_off(name) then
+		line = ("Linked to %d relay(s), released: no power"):format(#partners)
 	elseif loaded < #partners then
 		line = ("Linked to %d relay(s), %d not loaded"):format(#partners, #partners - loaded)
 	else
@@ -154,6 +172,7 @@ local function heal(pos)
 	if name ~= "" and R.name_at(pos) == name then
 		R.set_owner(pos, meta:get_string("owner"))
 		note_members(pos, name)
+		note_power(pos, name)
 	end
 	refresh_info(pos)
 end
@@ -192,6 +211,8 @@ local function build(pos)
 		fs[#fs + 1] = "label[0.5,5.6;This relay is forceloaded.]"
 	elseif R.name_at(pos) and R.is_asleep(R.name_at(pos)) then
 		fs[#fs + 1] = "label[0.5,5.6;Not forceloaded: no member has been online for a while.]"
+	elseif R.name_at(pos) and R.is_off(R.name_at(pos)) then
+		fs[#fs + 1] = "label[0.5,5.6;Not forceloaded: the network has no power.]"
 	end
 	local name = R.name_at(pos)
 	if name then

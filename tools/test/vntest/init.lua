@@ -846,6 +846,30 @@ local function main_normal()
 	who = {tester = true}
 	W.check_presence()
 	check("wireless idle: a relay placer coming online wakes it", W.is_forceloaded(r1) and W.is_forceloaded(r2))
+	-- no power: released after a minute without power, looked at again every 5 minutes
+	local function off_for(secs)
+		for _ = 1, secs / 10 do t = t + 10; W.set_powered("base", false); W.check_presence() end
+	end
+	off_for(50)
+	check("wireless power: still forceloaded within a minute of losing power", W.is_forceloaded(r1) and not W.is_off("base"))
+	off_for(20)
+	check("wireless power: released after a minute without power",
+		W.is_off("base") and not W.is_forceloaded(r1) and not W.is_forceloaded(r2))
+	t = t + 300
+	W.check_presence()
+	check("wireless power: forceloaded again to look for power", W.is_off("base") and W.is_forceloaded(r1))
+	t = t + 30
+	W.check_presence()
+	check("wireless power: released again when the look finds none", not W.is_forceloaded(r1))
+	W.set_powered("base", true)
+	check("wireless power: power coming back wakes it at once",
+		not W.is_off("base") and W.is_forceloaded(r1) and W.is_forceloaded(r2))
+	W.set_powered("base", false)
+	t = t + 120
+	W.check_presence()
+	check("wireless power: one old reading is not enough to release", not W.is_off("base") and W.is_forceloaded(r1))
+	W.set_powered("base", true)
+
 	-- a relay that vanished while unloaded stops holding a forceload
 	local g1, g2 = at(-2, 0, 6), at(44, 0, 6)
 	core.set_node(g1, {name = "vaultnet_wireless:relay"})

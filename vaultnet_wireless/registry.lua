@@ -11,6 +11,12 @@
 -- released (items stay in the drives, the link just stops while unloaded). A member
 -- joining wakes it. The time a member was last seen is real time and survives restarts.
 -- A name with no known members keeps forceloading, as before.
+--
+-- Power: a link whose core reports no power (or whose relay is off) for POWER_GRACE seconds
+-- also releases its forceloads, since nothing on it works. While it is off it is forceloaded
+-- again for PROBE_FOR seconds every PROBE_EVERY seconds, so power that comes back at the far
+-- end (solar at dawn, a grid behind an adapter) is noticed; a relay that sees its core powered
+-- again wakes it at once. Off is not saved: after a restart the link starts forceloaded.
 
 local R = {}
 vaultnet.wireless = R
@@ -21,6 +27,9 @@ local RANGE = tonumber(core.settings:get("vaultnet_wireless_range")) or 0
 local IDLE_RELEASE = tonumber(core.settings:get("vaultnet_wireless_idle_release")) or 300
 local CHECK_EVERY = 10   -- seconds between presence checks
 local SAVE_EVERY = 60    -- seconds between saves of the last-seen times while members play
+local POWER_GRACE = tonumber(core.settings:get("vaultnet_wireless_unpowered_release")) or 60
+local PROBE_EVERY = 300  -- while released for power: seconds between checks of the far end
+local PROBE_FOR = 30     -- ... and how long each check forceloads it
 
 local groups = {}   -- name -> {[hash] = pos}
 local name_of = {}  -- hash -> name
@@ -32,6 +41,11 @@ local owners = {}   -- hash -> name of the player who placed that relay
 local core_members = {} -- name -> {player = true}: owner + access list of the linked core
 local last_seen = {} -- name -> os.time() a member was last seen online
 local asleep = {}   -- name -> true while released because no member is online (not saved)
+local off_since = {} -- name -> R.clock() when a relay first saw the link without power
+local off_last = {}  -- name -> R.clock() a relay last saw it without power
+local off = {}      -- name -> true while released because the link has no power
+local probe_until = {} -- name -> R.clock() until which an off link is forceloaded to look again
+local probe_next = {}  -- name -> R.clock() of the next look
 
 local function hash(pos) return vaultnet.pos_hash(pos) end
 
@@ -116,6 +130,7 @@ function R.is_forceloaded(pos) return forced[hash(pos)] == true end
 function R.forceload_failed(pos) return failed[hash(pos)] == true end
 
 function R.is_asleep(name) return asleep[name] == true end
+function R.is_off(name) return off[name] == true end
 
 -- Players whose presence keeps the name awake (sorted).
 function R.players(name)
@@ -161,7 +176,7 @@ end
 -- range), unless the name is asleep; release the others.
 function R.refresh(name)
 	local members = R.members(name)
-	local awake = FORCELOAD and not asleep[name]
+	local awake = FORCELOAD and not asleep[name] and (not off[name] or probe_until[name] ~= nil)
 	for _, p in ipairs(members) do
 		local h = hash(p)
 		local want = awake and #members >= 2 and #R.partners(p) > 0
@@ -212,6 +227,8 @@ function R.remove(pos)
 	if next(groups[name]) == nil then
 		groups[name] = nil
 		core_members[name], last_seen[name], asleep[name] = nil, nil, nil
+		off_since[name], off[name], probe_until[name], probe_next[name] = nil, nil, nil, nil
+		off_last[name] = nil
 	end
 	save()
 	save_presence()
@@ -227,6 +244,23 @@ end
 
 -- Clock and online list (tests replace these).
 R.clock = os.time
+
+-- A relay of `name` saw whether the link has power (true / false). Seeing power wakes a
+-- link released for lack of it at once; no power releases it after POWER_GRACE seconds.
+function R.set_powered(name, powered)
+	if not groups[name] then return end
+	if powered then
+		off_since[name] = nil
+		if off[name] then
+			off[name], probe_until[name], probe_next[name] = nil, nil, nil
+			core.log("action", ("[vaultnet_wireless] relay '%s' has power again"):format(name))
+			R.refresh(name)
+		end
+	else
+		off_since[name] = off_since[name] or R.clock()
+		off_last[name] = R.clock()
+	end
+end
 
 function R.online_set()
 	local set = {}
@@ -285,6 +319,24 @@ function R.check_presence()
 				core.log("action", ("[vaultnet_wireless] relay '%s' released its forceloads: "
 					.. "no member online for %d s"):format(name, IDLE_RELEASE))
 			end
+		end
+		if POWER_GRACE > 0 then
+			if not off[name] and off_since[name] and now - off_last[name] > 3 * CHECK_EVERY then
+				off_since[name] = nil      -- nobody has looked lately: not enough to release
+			elseif not off[name] and off_since[name] and now - off_since[name] >= POWER_GRACE then
+				off[name] = true
+				probe_next[name] = now + PROBE_EVERY
+				core.log("action", ("[vaultnet_wireless] relay '%s' released its forceloads: "
+					.. "no power for %d s"):format(name, POWER_GRACE))
+			elseif off[name] and probe_until[name] and now >= probe_until[name] then
+				probe_until[name] = nil   -- still off after the look (power would have woken it)
+				probe_next[name] = now + PROBE_EVERY
+			elseif off[name] and not probe_until[name] and not asleep[name] and now >= probe_next[name] then
+				probe_until[name] = now + PROBE_FOR
+				off_since[name] = nil      -- only what the relays see during the look counts
+			end
+		elseif off[name] then
+			off[name], probe_until[name], probe_next[name], off_since[name] = nil, nil, nil, nil
 		end
 		R.refresh(name)   -- also retries blocks the forceload budget refused earlier
 	end
