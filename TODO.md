@@ -25,7 +25,7 @@
 - [x] `vaultnet_core`: central node, access control formspec
 - [x] `vaultnet_io`: Terminal, Importer and Exporter
 - [x] `vaultnet_autocrafter`: autocrafter (opt-in)
-- [x] `vaultnet_wireless`: wireless relay (opt-in, forceloads both ends)
+- [x] `vaultnet_wireless`: wireless relay (opt-in, forceloads both ends while a member is online, released after 5 minutes without one)
 - [x] `vaultnet_power`: `require_power` concept, adds power consumption to all parts
 - [x] `vaultnet_power_technic`: Power Adapters for Technic (LV, MV, HV)
 - [x] `vaultnet_power_techage`: Power Adapter for Techage

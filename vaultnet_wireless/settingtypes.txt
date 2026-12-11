@@ -7,3 +7,13 @@ vaultnet_wireless_range (Relay range) int 0 0 100000
 # Forceload the map blocks of linked relays so links keep working when nobody is near.
 # Uses the server's forceload budget (max_forceloaded_blocks).
 vaultnet_wireless_forceload (Forceload linked relays) bool true
+
+# Release the forceloads of a relay link once none of its members has been online for this many
+# seconds; they come back when a member joins. Members: whoever placed a relay of that name, plus
+# the owner and access list of the core the link reaches. 0 = never release (always forceload).
+vaultnet_wireless_idle_release (Release forceloads when no member is online, seconds) int 300 0 604800
+
+# With vaultnet_require_power on: release the forceloads of a relay link once its core has had no
+# power (or the relay is off) for this many seconds. The far end is forceloaded again for 30 s every
+# 5 minutes to see whether power came back. 0 = keep forceloading unpowered links.
+vaultnet_wireless_unpowered_release (Release forceloads of an unpowered link, seconds) int 60 0 86400

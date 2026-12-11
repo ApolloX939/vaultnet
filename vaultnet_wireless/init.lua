@@ -5,6 +5,9 @@
 --   apollo:base   private: only apollo can give a relay that name
 -- Linked relays forceload their map blocks so the link keeps working while nobody
 -- is near (transient forceloads, re-applied on every start from the name index).
+-- The forceloads are released once no member of the link (relay placers, the core's
+-- owner and access list) has been online for vaultnet_wireless_idle_release seconds,
+-- and come back when one joins (see registry.lua).
 
 if core.settings:get_bool("vaultnet_wireless_enabled", true) == false then
 	core.log("action", "[vaultnet_wireless] disabled by setting")
@@ -48,6 +51,49 @@ end
 
 local function is_relay(name) return name == IDLE or name == ACTIVE end
 
+-- A loaded position that no longer holds a relay (removed while its area was unloaded,
+-- WorldEdit, map reset): the registry drops it instead of forceloading it forever.
+R.is_stale = function(pos)
+	local n = core.get_node_or_nil(pos)
+	return n ~= nil and not is_relay(n.name)
+end
+
+-- Remember who may use the network this relay links (core owner + access list), so the
+-- link knows its members while the core's end is unloaded. At most every 30 s per name.
+local MEMBERS_EVERY = 30
+local members_checked = {} -- name -> gametime
+local function note_members(pos, name)
+	local now = core.get_gametime()
+	if members_checked[name] and now - members_checked[name] < MEMBERS_EVERY then return end
+	members_checked[name] = now
+	local net = vaultnet.get_network(pos)
+	if not net or #net.cores == 0 then return end -- core not reachable right now: keep what we had
+	local list = {}
+	for _, cpos in ipairs(net.cores) do
+		if core.get_node_or_nil(cpos) then
+			list[#list + 1] = vaultnet.access.get_owner(cpos)
+			for _, e in ipairs(vaultnet.access.list(cpos)) do list[#list + 1] = e.name end
+		end
+	end
+	if #list > 0 then R.set_core_members(name, list) end
+end
+
+-- Tell the registry whether the link has power: what a loaded core of this relay's network
+-- says, or no power when the relay itself is off. Nothing is reported when neither is
+-- known (the core's end not loaded), so an unknown link keeps forceloading.
+local POWER_EVERY = 10
+local power_checked = {} -- name -> gametime
+local function note_power(pos, name)
+	if not vaultnet.require_power then return end
+	local now = core.get_gametime()
+	if power_checked[name] and now - power_checked[name] < POWER_EVERY then return end
+	power_checked[name] = now
+	if not vaultnet.is_powered(pos) then R.set_powered(name, false) return end
+	local net = vaultnet.get_network(pos)
+	if not net or #net.cores ~= 1 or not core.get_node_or_nil(net.cores[1]) then return end
+	R.set_powered(name, vaultnet.is_powered(net.cores[1]))
+end
+
 vaultnet.register_link_provider(function(pos, _, def)
 	if def.role ~= "relay" then return nil end
 	-- The link does not depend on power: whether a relay is powered is decided by the
@@ -87,6 +133,10 @@ local function describe(pos)
 	local line
 	if #partners == 0 then
 		line = "No other relay with this name"
+	elseif R.is_asleep(name) then
+		line = ("Linked to %d relay(s), asleep: no member online"):format(#partners)
+	elseif R.is_off(name) then
+		line = ("Linked to %d relay(s), released: no power"):format(#partners)
 	elseif loaded < #partners then
 		line = ("Linked to %d relay(s), %d not loaded"):format(#partners, #partners - loaded)
 	else
@@ -118,6 +168,11 @@ local function heal(pos)
 		end
 	elseif name == "" and R.name_at(pos) then
 		R.remove(pos)
+	end
+	if name ~= "" and R.name_at(pos) == name then
+		R.set_owner(pos, meta:get_string("owner"))
+		note_members(pos, name)
+		note_power(pos, name)
 	end
 	refresh_info(pos)
 end
@@ -154,6 +209,20 @@ local function build(pos)
 		fs[#fs + 1] = "label[0.5,5.6;Could not forceload this block (server forceload limit).]"
 	elseif R.is_forceloaded(pos) then
 		fs[#fs + 1] = "label[0.5,5.6;This relay is forceloaded.]"
+	elseif R.name_at(pos) and R.is_asleep(R.name_at(pos)) then
+		fs[#fs + 1] = "label[0.5,5.6;Not forceloaded: no member has been online for a while.]"
+	elseif R.name_at(pos) and R.is_off(R.name_at(pos)) then
+		fs[#fs + 1] = "label[0.5,5.6;Not forceloaded: the network has no power.]"
+	end
+	local name = R.name_at(pos)
+	if name then
+		local players = R.players(name)
+		if #players > 0 then
+			local shown = {}
+			for i = 1, math.min(#players, 6) do shown[i] = players[i] end
+			if #players > 6 then shown[#shown + 1] = "..." end
+			fs[#fs + 1] = ("label[0.5,6.2;Members: %s]"):format(esc(table.concat(shown, ", ")))
+		end
 	end
 	return table.concat(fs)
 end
@@ -186,7 +255,7 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 		else
 			local meta = core.get_meta(pos)
 			meta:set_string("relay_name", result)
-			if result == "" then R.remove(pos) else R.add(result, pos) end
+			if result == "" then R.remove(pos) else R.add(result, pos, meta:get_string("owner")) end
 			refresh_info(pos)
 		end
 		show(pos, pname)
